@@ -1,9 +1,10 @@
-import { useMemo, useState, type DragEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { basenameRel, dirnameRel, isInside } from '@shared/paths'
 import { useContextMenu, type MenuEntry } from '@/app/ContextMenu'
 import { backupLibrary, changeLibraryFolder, reportImport, restoreLibrary } from '@/app/libraryActions'
 import { Icon } from '@/app/Icon'
 import { attempt, useApp } from '@/app/store'
+import { isTyping } from '@/lib/dom'
 import { AtlasDialog } from './AtlasDialog'
 import type { Scope } from './filter'
 
@@ -73,6 +74,19 @@ export function FolderSidebar() {
   const menu = useContextMenu()
   /** The folder being packed into an atlas, while its dialog is open. */
   const [packing, setPacking] = useState<string | null>(null)
+  /** The arrow-key handler, rebuilt each render so it sees the current folders. */
+  const arrowKeys = useRef<((e: KeyboardEvent) => void) | null>(null)
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => arrowKeys.current?.(e)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  // Keep the open folder in view when the keys walk past the edge of a long list.
+  useEffect(() => {
+    document.querySelector('.sidebar-entry.active')?.scrollIntoView({ block: 'nearest' })
+  }, [scope])
 
   const counts = useMemo(() => {
     const direct = new Map<string, number>()
@@ -100,6 +114,38 @@ export function FolderSidebar() {
       if (p === '') return true
     }
   })
+
+  /**
+   * Arrow keys walk the sidebar like a Finder list: ↑/↓ open the entry above or below, → expands a
+   * folder (or steps into it when it's already open) and ← collapses it (or steps out to its parent).
+   */
+  arrowKeys.current = (e) => {
+    if (!e.key.startsWith('Arrow') || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
+    if (isTyping() || useApp.getState().prompt || packing !== null || document.querySelector('.context-menu, .menu-scrim')) return
+    e.preventDefault()
+    const rows: Scope[] = [{ kind: 'all' }, { kind: 'favorites' }, { kind: 'folder', path: '' }, ...visibleFolders.map((path): Scope => ({ kind: 'folder', path }))]
+    // A folder hidden inside a collapsed one counts as being at that one.
+    const hiddenIn = (r: Scope): boolean => scope.kind === 'folder' && r.kind === 'folder' && collapsed.has(r.path) && isInside(scope.path, r.path)
+    const at = Math.max(rows.findIndex(isActive), rows.findIndex(hiddenIn))
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      const next = rows[Math.max(0, Math.min(rows.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)))]
+      if (!isActive(next)) setScope(next)
+      return
+    }
+    const row = rows[at]
+    if (row?.kind !== 'folder') return
+    const folder = row.path
+    const firstChild = library.folders.find((f) => dirnameRel(f) === folder)
+    const open = folder === '' || !collapsed.has(folder)
+    if (e.key === 'ArrowRight') {
+      if (firstChild && !open) toggle(folder)
+      else if (firstChild) setScope({ kind: 'folder', path: firstChild })
+    } else if (e.key === 'ArrowLeft') {
+      if (!isActive(row)) setScope(row) // out of a hidden folder, to the collapsed one holding it
+      else if (firstChild && open && folder !== '') toggle(folder)
+      else if (folder !== '') setScope({ kind: 'folder', path: dirnameRel(folder) })
+    }
+  }
 
   const newFolder = async (parent: string): Promise<void> => {
     const name = await useApp.getState().ask({

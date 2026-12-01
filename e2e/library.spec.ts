@@ -151,3 +151,36 @@ test('dragging thumbnails out hands real files to macOS; dropping them on a fold
   await check('…keeping its tags', (await app.library()).items.find((i) => i.path === 'Tiles/walk-sheet.png')?.tags.join() === 'hero')
   await check('…and says so', (await app.toast('Moved walk-sheet.png into Tiles')).includes('Moved walk-sheet.png into Tiles'), await app.toasts())
 })
+
+test('arrow keys move through the sidebar folders, and open and close them', async ({ app }) => {
+  await app.goTo('Library')
+  const title = () => app.js<string>(`document.querySelector('.lib-header h1')?.textContent`)
+  const press = async (key: string) => {
+    await app.key(key, key)
+    await app.settle()
+  }
+  const shown = (label: string) => app.js<boolean>(`!!${sidebar(label)}`)
+  await app.js(`${sidebar('Heroes')}.click()`)
+  await app.settle()
+
+  await press('ArrowDown')
+  await check('↓ opens the next folder', (await title()) === 'Test Folder', await title())
+  await press('ArrowRight')
+  await check('→ on an open folder steps into its first subfolder', (await title()) === 'Enemies', await title())
+  await press('ArrowLeft')
+  await check('← on a folder with nothing inside steps out to its parent', (await title()) === 'Test Folder', await title())
+  await press('ArrowLeft')
+  await check('← on an open folder collapses it', !(await shown('Enemies')) && (await title()) === 'Test Folder', await title())
+  await press('ArrowDown')
+  await check('↓ skips folders hidden inside a collapsed one', (await title()) === 'Tiles', await title())
+  await press('ArrowUp')
+  await press('ArrowRight')
+  await check('→ on a collapsed folder expands it', (await shown('Enemies')) && (await title()) === 'Test Folder', await title())
+
+  for (let i = 0; i < 6; i++) await press('ArrowUp')
+  await check('↑ goes up past the folders to All Images, and stops there', (await title()) === 'All Images', await title())
+
+  await app.js(`document.querySelector('.search input').focus()`)
+  await press('ArrowDown')
+  await check('the arrows leave the folders alone while typing in the search box', (await title()) === 'All Images', await title())
+})

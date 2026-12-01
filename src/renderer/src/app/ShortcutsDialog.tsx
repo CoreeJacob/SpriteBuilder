@@ -14,6 +14,8 @@ const GROUPS: Array<{ title: string; keys: Array<[string, string]> }> = [
     title: 'Library',
     keys: [
       ['⌘F', 'Search'],
+      ['↑ / ↓', 'Previous / next folder'],
+      ['← / →', 'Collapse / expand a folder'],
       ['⌘V', 'Paste an image into the open folder'],
       ['⌫', 'Move selected images to Trash'],
       ['Esc', 'Clear the selection'],
